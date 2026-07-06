@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Register - Face Recognition System{% endblock %}
+{% block content %}
+<div style="max-width:480px;margin:48px auto;">
+  <div class="card" style="padding:32px;">
+    <h2 style="text-align:center;margin-bottom:8px;color:var(--accent);font-family:var(--font-mono);letter-spacing:2px;">NEW ACCOUNT</h2>
+    <p style="text-align:center;color:var(--text-secondary);margin-bottom:24px;font-size:13px;">Register with your credentials and face scan</p>
+
+    <div id="alertBox" style="display:none;padding:12px 16px;border-radius:var(--radius);margin-bottom:16px;font-size:13px;"></div>
+
+    <form id="registerForm">
+      <div style="margin-bottom:16px;">
+        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:6px;text-transform:uppercase;letter-spacing:1px;">Username</label>
+        <input type="text" id="username" placeholder="Choose a username"
+               style="width:100%;padding:10px 14px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:14px;" required>
+      </div>
+      <div style="margin-bottom:24px;">
+        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:6px;text-transform:uppercase;letter-spacing:1px;">Password</label>
+        <input type="password" id="password" placeholder="Choose a password"
+               style="width:100%;padding:10px 14px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);font-size:14px;" required>
+      </div>
+
+      <div style="text-align:center;margin-bottom:20px;">
+        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:10px;text-transform:uppercase;letter-spacing:1px;">Face Capture</label>
+        <div style="position:relative;display:inline-block;">
+          <video id="video" width="320" height="240" autoplay playsinline
+                 style="border-radius:var(--radius-lg);border:2px solid var(--border);display:block;"></video>
+          <canvas id="overlay" width="320" height="240"
+                  style="position:absolute;top:0;left:0;pointer-events:none;"></canvas>
+        </div>
+        <canvas id="captureCanvas" width="320" height="240" style="display:none;"></canvas>
+        <div style="margin-top:8px;">
+          <span id="faceStatus"
+                style="display:inline-block;padding:4px 12px;border-radius:20px;font-size:12px;background:var(--bg-secondary);border:1px solid var(--border);color:var(--text-secondary);">
+            Waiting for camera…
+          </span>
+        </div>
+      </div>
+
+      <button type="submit" id="submitBtn" disabled
+              style="width:100%;padding:12px;background:var(--accent);color:#000;border:none;border-radius:var(--radius);font-weight:700;font-size:14px;letter-spacing:1px;cursor:pointer;opacity:0.4;transition:opacity 0.2s;">
+        REGISTER
+      </button>
+      <p style="text-align:center;margin-top:16px;font-size:13px;color:var(--text-secondary);">
+        Already have an account? <a href="{{ url_for('investigator_login') }}" style="color:var(--accent-blue);">Log in</a>
+      </p>
+    </form>
+  </div>
+</div>
+
+<script>
+  const video = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const ctx = overlay.getContext('2d');
+  const captureCanvas = document.getElementById('captureCanvas');
+  const capCtx = captureCanvas.getContext('2d');
+  const faceStatus = document.getElementById('faceStatus');
+  const submitBtn = document.getElementById('submitBtn');
+  const alertBox = document.getElementById('alertBox');
+
+  let capturedFrame = null;
+  let stream = null;
+  let autoInterval = null;
+
+  function drawOval(ready) {
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    ctx.beginPath();
+    ctx.ellipse(160, 120, 85, 105, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = ready ? '#00ff88' : '#4a9eff';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function setStatus(msg, color) {
+    faceStatus.textContent = msg;
+    faceStatus.style.color = color;
+    faceStatus.style.borderColor = color;
+  }
+
+  async function startCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.onloadedmetadata = () => {
+        setStatus('Camera ready – align face in oval', 'var(--accent-blue)');
+        drawOval(false);
+        autoInterval = setInterval(() => {
+          capCtx.drawImage(video, 0, 0, 320, 240);
+          capturedFrame = captureCanvas.toDataURL('image/jpeg', 0.85);
+          setStatus('Face captured – ready to register', 'var(--accent)');
+          submitBtn.style.opacity = '1';
+          submitBtn.disabled = false;
+          drawOval(true);
+        }, 2000);
+      };
+    } catch (e) {
+      setStatus('Camera access denied', 'var(--accent-red)');
+    }
+  }
+
+  drawOval(false);
+  startCamera();
+
+  document.getElementById('registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value.trim();
+
+    if (!capturedFrame) {
+      showAlert('danger', 'Please wait for a face to be captured.');
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'REGISTERING…';
+
+    try {
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, frame: capturedFrame }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        clearInterval(autoInterval);
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        showAlert('success', data.message + ' Redirecting to login…');
+        setTimeout(() => { window.location.href = '/investigator/login'; }, 2200);
+      } else {
+        showAlert('danger', data.error || 'Registration failed.');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'REGISTER';
+      }
+    } catch (err) {
+      showAlert('danger', 'Network error. Please try again.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'REGISTER';
+    }
+  });
+
+  function showAlert(type, msg) {
+    alertBox.style.display = 'block';
+    alertBox.style.background = type === 'success' ? 'rgba(0,255,136,0.1)' : 'rgba(255,68,85,0.1)';
+    alertBox.style.border = `1px solid ${type === 'success' ? 'var(--accent)' : 'var(--accent-red)'}`;
+    alertBox.style.color = type === 'success' ? 'var(--accent)' : 'var(--accent-red)';
+    alertBox.textContent = msg;
+  }
+</script>
+{% endblock %}

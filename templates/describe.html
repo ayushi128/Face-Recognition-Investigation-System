@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}Describe Suspect - FRIS{% endblock %}
+{% block content %}
+<div class="describe-container">
+    <div class="describe-header">
+        <h1>Describe the Suspect</h1>
+        <p>Use the sliders and description to help us build a composite sketch</p>
+    </div>
+
+    <div class="describe-layout">
+        <!-- Left: Controls -->
+        <div class="describe-controls">
+            <div class="control-section">
+                <h3>📐 Facial Features</h3>
+                <div class="slider-group">
+                    <label>Nose Size <span class="slider-value" id="nose_sizeVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="nose_size" oninput="updateSlider('nose_size')">
+                    <div class="slider-labels"><span>Small</span><span>Large</span></div>
+                </div>
+                <div class="slider-group">
+                    <label>Beard Level <span class="slider-value" id="beard_levelVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="beard_level" oninput="updateSlider('beard_level')">
+                    <div class="slider-labels"><span>Clean</span><span>Heavy</span></div>
+                </div>
+                <div class="slider-group">
+                    <label>Face Shape <span class="slider-value" id="face_shapeVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="face_shape" oninput="updateSlider('face_shape')">
+                    <div class="slider-labels"><span>Angular</span><span>Round</span></div>
+                </div>
+                <div class="slider-group">
+                    <label>Skin Tone <span class="slider-value" id="skin_toneVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="skin_tone" oninput="updateSlider('skin_tone')">
+                    <div class="slider-labels"><span>Dark</span><span>Light</span></div>
+                </div>
+            </div>
+            <div class="control-section">
+                <h3>✂️ Additional Features</h3>
+                <div class="slider-group">
+                    <label>Estimated Age <span class="slider-value" id="age_estVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="age_est" oninput="updateSlider('age_est')">
+                    <div class="slider-labels"><span>Young</span><span>Elderly</span></div>
+                </div>
+                <div class="slider-group">
+                    <label>Hair Length <span class="slider-value" id="hair_lengthVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="hair_length" oninput="updateSlider('hair_length')">
+                    <div class="slider-labels"><span>Bald</span><span>Long</span></div>
+                </div>
+                <div class="slider-group">
+                    <label>Eye Size <span class="slider-value" id="eye_sizeVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="eye_size" oninput="updateSlider('eye_size')">
+                    <div class="slider-labels"><span>Narrow</span><span>Wide</span></div>
+                </div>
+                <div class="slider-group">
+                    <label>Distinctive Features <span class="slider-value" id="distinctivenessVal">50</span></label>
+                    <input type="range" min="0" max="100" value="50" id="distinctiveness" oninput="updateSlider('distinctiveness')">
+                    <div class="slider-labels"><span>Plain</span><span>Distinctive</span></div>
+                </div>
+            </div>
+            <div class="control-section">
+                <h3>📝 Written Description</h3>
+                <textarea id="description_text" rows="5" placeholder="Describe the suspect in your own words... (e.g. middle-aged man with a full beard, large nose, round face, short hair, scar on left cheek)"></textarea>
+                <small class="form-hint">AI will extract features from your description</small>
+            </div>
+            <div class="control-section">
+                <h3>📋 Case Title</h3>
+                <input type="text" id="case_title" placeholder="Give this case a title (e.g. 'Mugging on 5th Ave')" value="">
+            </div>
+        </div>
+
+        <!-- Right: Sketch -->
+        <div class="describe-sketch">
+            <div class="sketch-panel">
+                <h3>🎨 Live Composite Sketch</h3>
+                <div id="sketchContainer" class="sketch-container">
+                    <div class="sketch-loading">Adjust sliders to generate sketch...</div>
+                </div>
+                <div class="sketch-actions">
+                    <button class="btn btn-secondary" onclick="refreshSketch()">Refresh Sketch</button>
+                    <button class="btn btn-primary" onclick="extractFeatures()">Extract AI Features</button>
+                </div>
+            </div>
+
+            <div class="feature-vector-display" id="featureDisplay" style="display:none">
+                <h4>Feature Vector</h4>
+                <div class="vector-bars" id="vectorBars"></div>
+                <div class="vector-labels">
+                    <span>Nose</span><span>Beard</span><span>Shape</span><span>Skin</span>
+                    <span>Age</span><span>Hair</span><span>Eyes</span><span>Dist.</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="describe-footer">
+        <button class="btn btn-ghost" onclick="window.history.back()">← Back</button>
+        <button class="btn btn-primary btn-large" onclick="submitCase()" id="submitBtn">
+            Submit Case Report →
+        </button>
+    </div>
+</div>
+
+<div id="successModal" class="modal hidden">
+    <div class="modal-content">
+        <div class="modal-icon">✅</div>
+        <h2>Case Submitted</h2>
+        <p id="successMessage"></p>
+        <div class="modal-actions">
+            <button class="btn btn-primary" onclick="window.location.href='/'">Back to Portal</button>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentVector = null;
+let sketchTimer = null;
+
+function updateSlider(name) {
+    const val = document.getElementById(name).value;
+    document.getElementById(name + 'Val').textContent = val;
+    clearTimeout(sketchTimer);
+    sketchTimer = setTimeout(refreshSketch, 400);
+}
+
+async function refreshSketch() {
+    const params = getParams();
+    const response = await fetch('/api/sketch/generate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(params)
+    });
+    const result = await response.json();
+    if (result.success) {
+        document.getElementById('sketchContainer').innerHTML = result.svg;
+    }
+}
+
+async function extractFeatures() {
+    const params = getParams();
+    params.description_text = document.getElementById('description_text').value;
+    
+    const response = await fetch('/api/features/extract', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(params)
+    });
+    const result = await response.json();
+    if (result.success) {
+        currentVector = result.combined_vector;
+        showVectorBars(currentVector);
+        document.getElementById('sketchContainer').innerHTML = result.sketch_svg;
+        document.getElementById('featureDisplay').style.display = 'block';
+    }
+}
+
+function showVectorBars(vector) {
+    const container = document.getElementById('vectorBars');
+    container.innerHTML = vector.map(v => `
+        <div class="vector-bar-wrap">
+            <div class="vector-bar" style="height:${v*60}px;background:rgba(0,255,136,${0.4+v*0.6})"></div>
+            <span>${(v*100).toFixed(0)}</span>
+        </div>
+    `).join('');
+}
+
+function getParams() {
+    return {
+        nose_size: parseFloat(document.getElementById('nose_size').value),
+        beard_level: parseFloat(document.getElementById('beard_level').value),
+        face_shape: parseFloat(document.getElementById('face_shape').value),
+        skin_tone: parseFloat(document.getElementById('skin_tone').value),
+        age_est: parseFloat(document.getElementById('age_est').value),
+        hair_length: parseFloat(document.getElementById('hair_length').value),
+        eye_size: parseFloat(document.getElementById('eye_size').value),
+        distinctiveness: parseFloat(document.getElementById('distinctiveness').value)
+    };
+}
+
+async function submitCase() {
+    document.getElementById('submitBtn').disabled = true;
+    
+    if (!currentVector) {
+        await extractFeatures();
+    }
+    
+    const title = document.getElementById('case_title').value || 'Untitled Case';
+    const description = document.getElementById('description_text').value;
+    const params = getParams();
+    
+    const response = await fetch('/api/case/create', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            title: title,
+            description_text: description,
+            feature_vector: currentVector || [0.5]*8,
+            sketch_features: params
+        })
+    });
+    const result = await response.json();
+    
+    if (result.success) {
+        document.getElementById('successMessage').textContent = `Case #${result.case_id} has been created. Investigators will review it shortly.`;
+        document.getElementById('successModal').classList.remove('hidden');
+    }
+}
+
+// Auto-generate initial sketch
+refreshSketch();
+</script>
+{% endblock %}

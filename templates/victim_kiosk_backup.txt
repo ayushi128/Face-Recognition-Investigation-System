@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}Victim Kiosk - FRIS{% endblock %}
+{% block content %}
+<div class="kiosk-container">
+    <div class="kiosk-header">
+        <div class="kiosk-icon">🆘</div>
+        <h1>Victim Kiosk</h1>
+        <p>Safe & Confidential Crime Reporting Portal</p>
+    </div>
+
+    <!-- Step 1: Camera Scan -->
+    <div class="kiosk-step" id="stepScan">
+        <div class="step-header">
+            <span class="step-badge">Step 1</span>
+            <h2>Face Scan</h2>
+            <p>We'll scan your face to check against the criminal database for your safety</p>
+        </div>
+        <div class="camera-area">
+            <div class="camera-frame" id="kioskCamera">
+                <video id="kioskVideo" autoplay playsinline muted></video>
+                <canvas id="kioskCanvas" style="display:none"></canvas>
+                <div class="camera-overlay">
+                    <div class="face-guide-oval"></div>
+                </div>
+                <div class="camera-status">
+                    <span class="status-dot" id="kioskStatusDot"></span>
+                    <span id="kioskStatusText">Ready</span>
+                </div>
+            </div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-primary" id="scanBtn" onclick="startKioskScan()">Scan My Face</button>
+            <button class="btn btn-ghost" onclick="demoScan()">Skip Scan (Demo)</button>
+        </div>
+    </div>
+
+    <!-- Step 2: Scanning Animation -->
+    <div class="kiosk-step hidden" id="stepScanning">
+        <div class="scanning-animation">
+            <div class="scan-circle">
+                <div class="scan-ring ring1"></div>
+                <div class="scan-ring ring2"></div>
+                <div class="scan-ring ring3"></div>
+                <div class="scan-icon">👤</div>
+            </div>
+            <p class="scan-text">Analyzing facial features...</p>
+            <p class="scan-subtext">Running KNN + ADMM algorithms</p>
+        </div>
+    </div>
+
+    <!-- BLOCKED: Match Found -->
+    <div class="kiosk-step hidden" id="stepBlocked">
+        <div class="blocked-popup">
+            <div class="blocked-icon">🚨</div>
+            <h2>MATCH FOUND</h2>
+            <h3>ACCESS BLOCKED</h3>
+            <div class="blocked-details" id="blockedDetails">
+                <p>Your face matches a record in our criminal database.</p>
+                <div class="criminal-card" id="blockedCriminalCard"></div>
+            </div>
+            <p class="blocked-warning">Authorities have been notified. Do not leave the area.</p>
+            <button class="btn btn-danger" onclick="resetKiosk()">Back to Start</button>
+        </div>
+    </div>
+
+    <!-- Step 3: Proceed to Describe -->
+    <div class="kiosk-step hidden" id="stepClear">
+        <div class="clear-result">
+            <div class="clear-icon">✅</div>
+            <h2>No Match Found</h2>
+            <p>You are not in our criminal database. You may proceed to report your case.</p>
+            <div class="match-info" id="matchInfo"></div>
+            <button class="btn btn-primary btn-large" onclick="proceedToDescribe()">
+                Proceed to Describe Suspect →
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+let kioskStream = null;
+let featureVector = null;
+
+async function initKioskCamera() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        kioskStream = stream;
+        document.getElementById('kioskVideo').srcObject = stream;
+        document.getElementById('kioskStatusDot').className = 'status-dot status-green';
+        document.getElementById('kioskStatusText').textContent = 'Camera ready';
+    } catch(e) {
+        document.getElementById('kioskStatusDot').className = 'status-dot status-red';
+        document.getElementById('kioskStatusText').textContent = 'No camera — use Skip';
+    }
+}
+
+function captureKioskFrame() {
+    const video = document.getElementById('kioskVideo');
+    const canvas = document.getElementById('kioskCanvas');
+    canvas.width = video.videoWidth || 320;
+    canvas.height = video.videoHeight || 240;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.7);
+}
+
+async function startKioskScan() {
+    document.getElementById('scanBtn').disabled = true;
+    const frame = captureKioskFrame();
+    showStep('stepScanning');
+    await sleep(1500);
+    await performScan(frame, false);
+}
+
+async function demoScan() {
+    showStep('stepScanning');
+    await sleep(1500);
+    await performScan(null, true);
+}
+
+async function performScan(frame, demo) {
+    const response = await fetch('/api/victim/scan', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ frame: frame, demo: demo })
+    });
+    const result = await response.json();
+
+    // Hard fail: server rejected (no face / covered cam / decode error)
+    if (result.success === false) {
+        showStep('stepScan');
+        document.getElementById('scanBtn').disabled = false;
+        document.getElementById('kioskStatusDot').className = 'status-dot status-red';
+        document.getElementById('kioskStatusText').textContent =
+            result.error || 'Scan failed - try again';
+        alert(result.error || 'Scan failed. Please uncover the camera and look at it.');
+        return;
+    }
+
+    if (result.blocked) {
+        showStep('stepBlocked');
+        featureVector = result.feature_vector;
+        const criminal = result.criminal;
+        if (criminal) {
+            document.getElementById('blockedCriminalCard').innerHTML = `
+                <div class="criminal-info-row"><span>Name:</span><b>${criminal.name}</b></div>
+                <div class="criminal-info-row"><span>Alias:</span><b>${criminal.alias || 'N/A'}</b></div>
+                <div class="criminal-info-row"><span>Last Seen:</span><b>${criminal.last_seen || 'Unknown'}</b></div>
+                <div class="match-badge">KNN Match: ${(result.knn.confidence * 100).toFixed(1)}% confidence</div>
+            `;
+        }
+    } else {
+        showStep('stepClear');
+        featureVector = result.feature_vector;
+        document.getElementById('matchInfo').innerHTML = `
+            <p>KNN Distance: <b>${result.knn.distance.toFixed(3)}</b> (threshold: 0.35)</p>
+            <p>Confidence Score: <b>${(result.knn.confidence * 100).toFixed(1)}%</b> (no match)</p>
+        `;
+        sessionStorage.setItem('faceVector', JSON.stringify(featureVector));
+    }
+}
+
+function proceedToDescribe() {
+    if (featureVector) {
+        sessionStorage.setItem('faceVector', JSON.stringify(featureVector));
+    }
+    window.location.href = '/victim/describe';
+}
+
+function resetKiosk() {
+    featureVector = null;
+    showStep('stepScan');
+    document.getElementById('scanBtn').disabled = false;
+    initKioskCamera();
+}
+
+function showStep(id) {
+    document.querySelectorAll('.kiosk-step').forEach(s => s.classList.add('hidden'));
+    document.getElementById(id).classList.remove('hidden');
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+initKioskCamera();
+</script>
+{% endblock %}

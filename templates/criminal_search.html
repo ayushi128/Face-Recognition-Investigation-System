@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}Criminal Search - FRIS{% endblock %}
+{% block content %}
+<div class="search-container">
+    <div class="search-header">
+        <h1>Criminal Search</h1>
+        <p>Search by face scan or feature vector database query</p>
+    </div>
+
+    <div class="search-tabs">
+        <button class="tab-btn active" onclick="switchTab('faceScan')">📷 Face Scan</button>
+        <button class="tab-btn" onclick="switchTab('dbSearch')">🗄️ Database Search</button>
+        <button class="tab-btn" onclick="switchTab('criminals')">👥 All Criminals</button>
+    </div>
+
+    <div class="tab-panel active" id="faceScanPanel">
+        <div class="search-layout">
+            <div class="camera-col">
+                <div class="camera-frame">
+                    <video id="searchVideo" autoplay playsinline muted></video>
+                    <canvas id="searchCanvas" style="display:none"></canvas>
+                    <div class="camera-overlay">
+                        <div class="face-guide-oval"></div>
+                    </div>
+                </div>
+                <div class="btn-group" style="margin-top:12px">
+                    <button class="btn btn-primary" onclick="doFaceScan()">Scan & Search</button>
+                    <button class="btn btn-ghost" onclick="doFaceScan(true)">Demo Scan</button>
+                </div>
+            </div>
+            <div class="results-col">
+                <div id="faceScanResults" class="results-panel">
+                    <div class="results-empty">
+                        <div>🔍</div>
+                        <p>Scan a face to search the criminal database</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-panel" id="dbSearchPanel">
+        <div class="vector-search-area">
+            <h3>Search by Feature Vector</h3>
+            <p>Adjust the sliders to set a feature profile, then search the database.</p>
+            <div class="vector-sliders">
+                <div class="slider-group"><label>Nose Size <span class="slider-value" id="sv_nose_sizeVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_nose_size" oninput="updateSearchSlider('sv_nose_size')"></div>
+                <div class="slider-group"><label>Beard Level <span class="slider-value" id="sv_beard_levelVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_beard_level" oninput="updateSearchSlider('sv_beard_level')"></div>
+                <div class="slider-group"><label>Face Shape <span class="slider-value" id="sv_face_shapeVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_face_shape" oninput="updateSearchSlider('sv_face_shape')"></div>
+                <div class="slider-group"><label>Skin Tone <span class="slider-value" id="sv_skin_toneVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_skin_tone" oninput="updateSearchSlider('sv_skin_tone')"></div>
+                <div class="slider-group"><label>Age <span class="slider-value" id="sv_age_estVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_age_est" oninput="updateSearchSlider('sv_age_est')"></div>
+                <div class="slider-group"><label>Hair Length <span class="slider-value" id="sv_hair_lengthVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_hair_length" oninput="updateSearchSlider('sv_hair_length')"></div>
+                <div class="slider-group"><label>Eye Size <span class="slider-value" id="sv_eye_sizeVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_eye_size" oninput="updateSearchSlider('sv_eye_size')"></div>
+                <div class="slider-group"><label>Distinctiveness <span class="slider-value" id="sv_distinctivenessVal">50</span></label><input type="range" min="0" max="100" value="50" id="sv_distinctiveness" oninput="updateSearchSlider('sv_distinctiveness')"></div>
+            </div>
+            <button class="btn btn-primary" onclick="doVectorSearch()">Search Database</button>
+            <div id="vectorSearchResults" class="results-panel" style="margin-top:20px">
+                <div class="results-empty"><div>🗄️</div><p>Set feature profile and search</p></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-panel" id="criminalsPanel">
+        <div class="criminals-grid">
+            {% for c in criminals %}
+            <div class="criminal-card-grid">
+                {% if c.image_path %}
+                <img class="criminal-avatar-img"
+                     src="{{ url_for('criminal_photo', cid=c.id) }}"
+                     alt="{{ c.name }}"
+                     onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+                <div class="criminal-avatar" style="display:none;">{{ c.name[0] }}</div>
+                {% else %}
+                <div class="criminal-avatar">{{ c.name[0] }}</div>
+                {% endif %}
+                <div class="criminal-info">
+                    <h4>{{ c.name }}</h4>
+                    <p>Alias: {{ c.known_alias or 'N/A' }}</p>
+                    <p>Age: {{ c.age or 'Unknown' }}</p>
+                    <p>Last Seen: {{ c.last_seen or 'Unknown' }}</p>
+                    <button class="btn btn-danger btn-sm" style="margin-top:8px;"
+                            data-cid="{{ c.id }}" data-name="{{ c.name }}"
+                            onclick="deleteCriminal(this.dataset.cid, this.dataset.name)">
+                        🗑 Delete
+                    </button>
+                </div>
+                <div class="criminal-id-badge">#{{ c.id }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<div id="resultModal" class="modal hidden">
+    <div class="modal-content modal-medium">
+        <div class="modal-header">
+            <h2 id="resultModalTitle">Search Result</h2>
+            <button class="modal-close" onclick="closeResultModal()">×</button>
+        </div>
+        <div class="modal-body" id="resultModalBody"></div>
+    </div>
+</div>
+
+<script>
+let searchStream = null;
+async function initSearchCamera() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        searchStream = stream;
+        document.getElementById('searchVideo').srcObject = stream;
+    } catch(e) {}
+}
+function captureSearchFrame() {
+    const video = document.getElementById('searchVideo');
+    const canvas = document.getElementById('searchCanvas');
+    canvas.width = video.videoWidth || 320;
+    canvas.height = video.videoHeight || 240;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.7);
+}
+async function doFaceScan(demo=false) {
+    const frame = demo ? null : captureSearchFrame();
+    const response = await fetch('/api/search/face', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ frame, demo })
+    });
+    const data = await response.json();
+    displayFaceScanResults(data);
+}
+function displayFaceScanResults(data) {
+    const el = document.getElementById('faceScanResults');
+    if (!data.results || data.results.length === 0) {
+        el.innerHTML = '<div class="results-empty"><div>❌</div><p>No matches found.</p></div>';
+        return;
+    }
+    el.innerHTML = data.results.map(r => {
+        const c = r.criminal;
+        const conf = (r.confidence * 100).toFixed(1);
+        const isMatch = r.match;
+        return `<div class="result-card ${isMatch ? 'result-match' : 'result-nomatch'}">
+            <div class="result-card-header">
+                <span class="result-name">${c.name}</span>
+                <span class="confidence-badge ${isMatch ? 'badge-match' : 'badge-close'}">${conf}%</span>
+            </div>
+            <div class="result-details">
+                <span>Alias: ${c.alias || 'N/A'}</span>
+                <span>Age: ${c.age || '?'}</span>
+                <span>Last Seen: ${c.last_seen || 'Unknown'}</span>
+            </div>
+            <div class="result-distance">KNN Distance: ${r.distance.toFixed(4)}</div>
+            ${isMatch ? '<div class="match-alert">⚠️ MATCH FOUND</div>' : ''}
+        </div>`;
+    }).join('');
+}
+async function doVectorSearch() {
+    const vector = [
+        parseInt(document.getElementById('sv_nose_size').value) / 100,
+        parseInt(document.getElementById('sv_beard_level').value) / 100,
+        parseInt(document.getElementById('sv_face_shape').value) / 100,
+        parseInt(document.getElementById('sv_skin_tone').value) / 100,
+        parseInt(document.getElementById('sv_age_est').value) / 100,
+        parseInt(document.getElementById('sv_hair_length').value) / 100,
+        parseInt(document.getElementById('sv_eye_size').value) / 100,
+        parseInt(document.getElementById('sv_distinctiveness').value) / 100
+    ];
+    const response = await fetch('/api/search/vector', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ feature_vector: vector })
+    });
+    const data = await response.json();
+    const el = document.getElementById('vectorSearchResults');
+    if (!data.results || data.results.length === 0) {
+        el.innerHTML = '<div class="results-empty"><p>No results.</p></div>';
+        return;
+    }
+    el.innerHTML = '<h4>Top Matches:</h4>' + data.results.map(r => `
+        <div class="result-card">
+            <div class="result-card-header">
+                <span class="result-name">${r.name}</span>
+                <span class="confidence-badge">${(r.confidence*100).toFixed(1)}%</span>
+            </div>
+            <div class="result-details">
+                <span>Alias: ${r.alias || 'N/A'}</span>
+                <span>Age: ${r.age || '?'}</span>
+            </div>
+        </div>
+    `).join('');
+}
+function updateSearchSlider(id) {
+    document.getElementById(id + 'Val').textContent = document.getElementById(id).value;
+}
+function switchTab(name) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById(name + 'Panel').classList.add('active');
+    event.target.classList.add('active');
+}
+function closeResultModal() {
+    document.getElementById('resultModal').classList.add('hidden');
+}
+
+async function deleteCriminal(cid, name) {
+    if (!confirm(`Delete "${name}"?\n\nThis will remove the row from criminals.xlsx, delete the photo from images/, and remove the database record. This cannot be undone.`)) return;
+    const r = await fetch(`/api/criminals/${cid}/delete`, {method: 'POST'});
+    const d = await r.json();
+    if (d.success) { alert(d.message || 'Deleted'); location.reload(); }
+    else alert(d.error || 'Delete failed');
+}
+
+initSearchCamera();
+</script>
+{% endblock %}

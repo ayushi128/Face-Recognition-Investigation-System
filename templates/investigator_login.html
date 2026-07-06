@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Investigator Login - FRIS{% endblock %}
+{% block content %}
+<div class="auth-container">
+    <div class="auth-card" style="max-width:480px;">
+        <div class="auth-header">
+            <div class="auth-icon">🔐</div>
+            <h1>Investigator Access</h1>
+            <p class="auth-subtitle">Authorized personnel only</p>
+        </div>
+
+        <div class="search-tabs" style="margin-bottom:20px;">
+            <button class="tab-btn active" type="button" onclick="showTab('login', this)">Sign In</button>
+            <button class="tab-btn" type="button" onclick="showTab('register', this)">Create Account</button>
+        </div>
+
+        <div id="tab-login" class="tab-panel active">
+            <form method="POST" class="auth-form">
+                <div class="form-group">
+                    <label for="username">Badge ID / Username</label>
+                    <input type="text" id="username" name="username" placeholder="Enter username" autocomplete="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="password">Access Code</label>
+                    <input type="password" id="password" name="password" placeholder="Enter password" autocomplete="current-password" required>
+                    <small class="form-hint">Default: admin / password123</small>
+                </div>
+                <button type="submit" class="btn btn-primary btn-full">ACCESS SYSTEM</button>
+            </form>
+        </div>
+
+        <div id="tab-register" class="tab-panel">
+            <form method="POST" action="{{ url_for('investigator_register') }}" class="auth-form" id="regForm">
+                <div class="form-group">
+                    <label for="reg_username">Choose Username</label>
+                    <input type="text" id="reg_username" name="reg_username" placeholder="3+ characters" minlength="3" required>
+                </div>
+                <div class="form-group">
+                    <label for="reg_password">Choose Access Code</label>
+                    <input type="password" id="reg_password" name="reg_password" placeholder="6+ characters" minlength="6" required>
+                    <small class="form-hint">Stored hashed; never in plain text.</small>
+                </div>
+                <div class="form-group">
+                    <label>Face Photo (optional, encrypted)</label>
+                    <div class="camera-frame" style="aspect-ratio:4/3;max-width:100%;">
+                        <video id="regVideo" autoplay playsinline muted></video>
+                        <canvas id="regCanvas" style="display:none;"></canvas>
+                    </div>
+                    <div style="display:flex;gap:8px;margin-top:8px;">
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="startRegCam()">Start Camera</button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="capturePhoto()">📷 Capture</button>
+                        <span id="regPhotoStatus" style="font-size:12px;color:var(--text-dim);align-self:center;"></span>
+                    </div>
+                    <input type="hidden" id="reg_photo" name="reg_photo">
+                    <small class="form-hint">Photo is AES-encrypted before saving.</small>
+                </div>
+                <button type="submit" class="btn btn-primary btn-full">CREATE ACCOUNT</button>
+            </form>
+        </div>
+
+        <div class="auth-footer">
+            <p>Unauthorized access is a federal offense.</p>
+            <a href="{{ url_for('index') }}" class="back-link">← Back to Portal</a>
+        </div>
+    </div>
+    <div class="auth-decoration">
+        <div class="scan-line"></div>
+        <div class="corner-mark tl"></div><div class="corner-mark tr"></div>
+        <div class="corner-mark bl"></div><div class="corner-mark br"></div>
+    </div>
+</div>
+
+<script>
+function showTab(name, btn) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + name).classList.add('active');
+}
+
+let regStream = null;
+async function startRegCam() {
+    try {
+        regStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        document.getElementById('regVideo').srcObject = regStream;
+    } catch (e) {
+        document.getElementById('regPhotoStatus').textContent = 'Camera not available';
+    }
+}
+
+function capturePhoto() {
+    const video = document.getElementById('regVideo');
+    const canvas = document.getElementById('regCanvas');
+    if (!video.videoWidth) {
+        document.getElementById('regPhotoStatus').textContent = 'Start camera first';
+        return;
+    }
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const data = canvas.toDataURL('image/jpeg', 0.85);
+    document.getElementById('reg_photo').value = data;
+    document.getElementById('regPhotoStatus').textContent = '✓ Photo captured (encrypted)';
+    document.getElementById('regPhotoStatus').style.color = 'var(--accent)';
+    if (regStream) { regStream.getTracks().forEach(t => t.stop()); regStream = null; }
+}
+
+window.addEventListener('beforeunload', () => {
+    if (regStream) regStream.getTracks().forEach(t => t.stop());
+});
+</script>
+{% endblock %}

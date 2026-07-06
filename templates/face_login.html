@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Face Verification - FRIS{% endblock %}
+{% block content %}
+<div class="face-login-container">
+    <div class="face-login-card">
+        <div class="auth-header">
+            <div class="auth-icon">👁️</div>
+            <h1>Biometric Verification</h1>
+            <p class="auth-subtitle">Liveness detection & anti-spoof check required</p>
+        </div>
+
+        <div class="camera-area">
+            <div class="camera-frame" id="cameraFrame">
+                <video id="videoFeed" autoplay playsinline muted></video>
+                <canvas id="captureCanvas" style="display:none"></canvas>
+                <div class="camera-overlay">
+                    <div class="face-guide-oval"></div>
+                    <div class="scan-overlay" id="scanOverlay" style="display:none"></div>
+                </div>
+                <div class="camera-status" id="cameraStatus">
+                    <span class="status-dot" id="statusDot"></span>
+                    <span id="statusText">Initializing camera...</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="verification-steps">
+            <div class="step" id="step1">
+                <div class="step-num">1</div>
+                <div class="step-text">Position face in oval</div>
+                <div class="step-check" id="step1Check">⏳</div>
+            </div>
+            <div class="step" id="step2">
+                <div class="step-num">2</div>
+                <div class="step-text">Blink or move slightly</div>
+                <div class="step-check" id="step2Check">⏳</div>
+            </div>
+            <div class="step" id="step3">
+                <div class="step-num">3</div>
+                <div class="step-text">Anti-spoof analysis</div>
+                <div class="step-check" id="step3Check">⏳</div>
+            </div>
+        </div>
+
+        <div class="result-area" id="resultArea" style="display:none"></div>
+
+        <div class="btn-group">
+            <button class="btn btn-primary" id="startVerifyBtn" onclick="startVerification()">
+                Start Verification
+            </button>
+            <button class="btn btn-ghost" onclick="skipVerification()">
+                Skip (Demo Mode)
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+let videoStream = null;
+let frames = [];
+let capturing = false;
+
+async function initCamera() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+        videoStream = stream;
+        document.getElementById('videoFeed').srcObject = stream;
+        setStatus('green', 'Camera ready — click Start Verification');
+    } catch(e) {
+        setStatus('red', 'Camera not available — use Skip (Demo Mode)');
+        document.getElementById('startVerifyBtn').disabled = true;
+    }
+}
+
+function setStatus(color, text) {
+    const dot = document.getElementById('statusDot');
+    dot.className = 'status-dot status-' + color;
+    document.getElementById('statusText').textContent = text;
+}
+
+function captureFrame() {
+    const video = document.getElementById('videoFeed');
+    const canvas = document.getElementById('captureCanvas');
+    canvas.width = video.videoWidth || 320;
+    canvas.height = video.videoHeight || 240;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.7);
+}
+
+async function startVerification() {
+    document.getElementById('startVerifyBtn').disabled = true;
+    document.getElementById('scanOverlay').style.display = 'block';
+    setStatus('yellow', 'Capturing frames...');
+    
+    updateStep(1, 'active');
+    frames = [];
+    
+    for (let i = 0; i < 5; i++) {
+        frames.push(captureFrame());
+        await sleep(300);
+    }
+    updateStep(1, 'done');
+    updateStep(2, 'active');
+    setStatus('yellow', 'Analyzing liveness...');
+    await sleep(500);
+    updateStep(2, 'done');
+    updateStep(3, 'active');
+    setStatus('yellow', 'Anti-spoof check...');
+
+    const response = await fetch('/api/face-login/verify', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ frames: frames, frame: frames[2] })
+    });
+    const result = await response.json();
+    
+    updateStep(3, result.success ? 'done' : 'fail');
+    document.getElementById('scanOverlay').style.display = 'none';
+    showResult(result);
+}
+
+function skipVerification() {
+    fetch('/api/face-login/verify', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ frames: [], demo: true })
+    }).then(r => r.json()).then(() => {
+        window.location.href = '/investigator/workspace';
+    });
+}
+
+function showResult(result) {
+    const area = document.getElementById('resultArea');
+    area.style.display = 'block';
+    if (result.success) {
+        setStatus('green', 'Verification passed!');
+        area.innerHTML = `<div class="result-success">
+            <div class="result-icon">✅</div>
+            <h3>Access Granted</h3>
+            <p>Liveness: ${result.liveness}</p>
+            <p>Anti-spoof: ${result.spoof}</p>
+            <p>Identity: ${result.identity || 'OK'}</p>
+            <a href="/investigator/workspace" class="btn btn-primary" style="margin-top:16px">Enter Workspace →</a>
+        </div>`;
+    } else {
+        setStatus('red', 'Verification failed');
+        area.innerHTML = `<div class="result-fail">
+            <div class="result-icon">❌</div>
+            <h3>Access Denied</h3>
+            <p>Liveness: ${result.liveness || 'n/a'}</p>
+            <p>Anti-spoof: ${result.spoof || 'n/a'}</p>
+            <p>Identity: ${result.identity || 'n/a'}</p>
+            <button class="btn btn-primary" style="margin-top:16px" onclick="location.reload()">Try Again</button>
+        </div>`;
+    }
+}
+
+function updateStep(n, state) {
+    const check = document.getElementById('step' + n + 'Check');
+    const step = document.getElementById('step' + n);
+    const icons = { active: '🔄', done: '✅', fail: '❌' };
+    check.textContent = icons[state] || '⏳';
+    step.className = 'step step-' + state;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+initCamera();
+</script>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}FRIS - Home{% endblock %}
+{% block body_class %}home-page{% endblock %}
+{% block content %}
+<div class="hero-container">
+    <div class="hero-badge">CLASSIFIED</div>
+    <div class="hero-icon">
+        <svg viewBox="0 0 100 100" width="80" height="80">
+            <circle cx="50" cy="35" r="22" fill="none" stroke="#00ff88" stroke-width="2"/>
+            <line x1="20" y1="20" x2="36" y2="36" stroke="#00ff88" stroke-width="1.5" opacity="0.6"/>
+            <line x1="80" y1="20" x2="64" y2="36" stroke="#00ff88" stroke-width="1.5" opacity="0.6"/>
+            <line x1="50" y1="13" x2="50" y2="5" stroke="#00ff88" stroke-width="1.5" opacity="0.6"/>
+            <circle cx="42" cy="32" r="3" fill="#00ff88"/>
+            <circle cx="58" cy="32" r="3" fill="#00ff88"/>
+            <path d="M 42 42 Q 50 48 58 42" stroke="#00ff88" stroke-width="1.5" fill="none"/>
+            <path d="M 28 70 Q 50 58 72 70 L 78 90 Q 50 98 22 90 Z" fill="none" stroke="#00ff88" stroke-width="2"/>
+            <circle cx="50" cy="50" r="48" fill="none" stroke="#00ff88" stroke-width="1" stroke-dasharray="4,4"/>
+        </svg>
+    </div>
+    <h1 class="hero-title">Face Recognition<br>Investigation System</h1>
+    <p class="hero-subtitle">Advanced forensic face matching with AI-powered feature extraction and criminal database search</p>
+
+    <div class="role-cards">
+        <a href="{{ url_for('investigator_login') }}" class="role-card role-investigator">
+            <div class="role-card-icon">🔍</div>
+            <h2>Investigator</h2>
+            <p>Access full investigation tools, case management, and criminal database</p>
+            <div class="role-card-badge">Login Required</div>
+        </a>
+        <a href="{{ url_for('victim_kiosk') }}" class="role-card role-victim">
+            <div class="role-card-icon">👤</div>
+            <h2>Victim Kiosk</h2>
+            <p>Report a crime, scan suspects and provide detailed facial descriptions</p>
+            <div class="role-card-badge role-badge-open">Open Access</div>
+        </a>
+    </div>
+
+    <div class="system-status">
+        <div class="status-dot status-online"></div>
+        <span>SYSTEM ONLINE</span>
+        <span class="status-sep">|</span>
+        <span>DATABASE ACTIVE</span>
+        <span class="status-sep">|</span>
+        <span>KNN ENGINE READY</span>
+    </div>
+</div>
+{% endblock %}
